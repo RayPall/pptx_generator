@@ -1,0 +1,53 @@
+from pptx import Presentation
+from pptx.util import Inches
+from flask import Flask, request, send_file
+import os
+import tempfile
+
+app = Flask(__name__)
+
+@app.route("/generate", methods=["POST"])
+def generate():
+    data = request.form.to_dict()
+    files = request.files
+
+    # Načti šablonu podle parametru nebo použij výchozí
+    template_name = data.get("template", "Case_Study_Template_Bright.pptx")
+    template_path = os.path.join("templates", template_name)
+
+    # Cesty pro dočasný výstup
+    temp_dir = tempfile.mkdtemp()
+    output_path = os.path.join(temp_dir, "output.pptx")
+
+    # Příprava dat pro náhradu placeholderů
+    placeholders = ["zakaznik", "vyzva", "reseni", "vysledky", "spolecnost"]
+    parsed_data = {k: v for k, v in data.items() if k in placeholders}
+
+    # Načti prezentaci
+    prs = Presentation(template_path)
+    for slide in prs.slides:
+        for shape in slide.shapes:
+            if shape.has_text_frame:
+                for paragraph in shape.text_frame.paragraphs:
+                    for run in paragraph.runs:
+                        text = run.text
+                        for key, value in parsed_data.items():
+                            placeholder = f"{{{{{key}}}}}"
+                            if placeholder in text:
+                                run.text = text.replace(placeholder, value)
+
+    # Obrázky
+    for key in files:
+        if key.startswith("image"):
+            img_file = files[key]
+            img_path = os.path.join(temp_dir, img_file.filename)
+            img_file.save(img_path)
+            slide = prs.slides.add_slide(prs.slide_layouts[6])
+            slide.shapes.add_picture(img_path, Inches(1), Inches(1.5), width=Inches(8))
+
+    prs.save(output_path)
+    return send_file(output_path, as_attachment=True, download_name="vystup.pptx")
+
+if __name__ == "__main__":
+    os.makedirs("templates", exist_ok=True)
+    app.run(host="0.0.0.0", port=8000)
